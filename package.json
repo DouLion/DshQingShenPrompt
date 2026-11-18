@@ -1,0 +1,42 @@
+{
+  "name": "dsh-qingshen",
+  "version": "2.2.0",
+  "type": "module",
+  "description": "请神：在消息发送时按模式追加指令文本（张飞=执行纪律 / 诸葛亮=不追加）",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "prompt",
+    "injection"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DouLion/DshQingShenPrompt.git"
+  },
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "modes.json",
+    "README.md",
+    "LICENSE-MIT"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
