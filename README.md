@@ -28,15 +28,45 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 ## 安装
 
+### 从 Release 安装
+
+在 DSH 的 **Plugins → Add plugin** 里粘贴下面任一个地址：
+
+- 最新版（固定文件名，始终指向最新 release）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
+- 指定版本（示例为 v2.2.0）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.2.0/dsh-qingshen-2.2.0.tgz`
+
+或者用命令行：
+
+```bash
+dsh plugin --profile <profile> add https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz
+```
+
+每个 release 附带版本号命名的 `dsh-qingshen-<version>.tgz`，以及内容相同、文件名固定的 `dsh-qingshen.tgz`。
+
+### 本地目录 / GitHub 源码安装（开发时用）
+
 ```bash
 # 从本地目录安装（开发时用，改完重启即生效）
 dsh plugin --profile <profile> add /path/to/dsh-qingshen
 
-# 从 GitHub 安装
+# 从 GitHub 源码安装
 dsh plugin --profile <profile> add github:DouLion/DshQingShenPrompt
 ```
 
 装完**重启该 profile**。Desktop 用户在托盘图标右键退出再打开。
+
+### 发布新版本
+
+改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
+
+```bash
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
 
 ## 使用
 
