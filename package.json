@@ -1,6 +1,6 @@
 {
   "name": "dsh-qingshen",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "type": "module",
   "description": "请神：在消息发送时按所选模式追加指令文本，支持按会话多选",
   "keywords": [

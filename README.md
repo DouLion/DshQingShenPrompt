@@ -34,8 +34,8 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.3.0）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.3.0/dsh-qingshen-2.3.0.tgz`
+- 指定版本（示例为 v2.3.1）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.3.1/dsh-qingshen-2.3.1.tgz`
 
 或者用命令行：
 
@@ -62,8 +62,8 @@ DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.3.0
-git push origin v2.3.0
+git tag v2.3.1
+git push origin v2.3.1
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -73,16 +73,18 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 输入框上方右侧会出现：
 
 ```
-请神  [张飞] [诸葛亮] [验收检查]   saved
+请神 · 可多选  [张飞 ✓] [诸葛亮] [验收检查 ✓]   已保存
 ```
 
 每个模式按钮都是独立的开关，**可以同时选中多个**：
 
 - 点亮任意多个模式 → 发送时按 `modes.json` 中的模式顺序追加它们的非空提示词，提示词之间空一行；
 - 再次点击已点亮的按钮 → 取消该模式；全部取消时不追加任何文本；
-- 选择是**按会话**保存的，不同会话互不干扰。
+- 选择是**按会话**保存的，不同会话互不干扰；
+- 选中的按钮会显示 `✓`；全部取消后状态栏明确显示「未选择（不追加）」；
+- 状态栏会显示「已保存」「保存中…」「保存失败，已恢复」等反馈；首次读取完成前按钮保持禁用，避免覆盖已保存的选择。
 
-> `saved` 是写入状态提示。如果显示 `405` / `404`，说明宿主路由没挂上，此时使用默认的张飞模式。
+> 如果显示「读取失败，重试」，点击即可重新读取；仍失败时请检查插件是否已启用并被宿主加载。
 
 ### 宿主路由
 
@@ -173,7 +175,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.3.0`
+- 版本：`2.3.1`
 
 ## 许可
 

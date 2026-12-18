@@ -17,7 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.3.0'
+export const version = '2.3.1'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []
@@ -160,7 +160,8 @@ const isHumanUserMessage = (message) => {
 }
 
 /**
- * 把文本追加到某条消息的最后一个文本块。
+ * 把文本块追加到某条消息的最后一个文本块。
+ * 用精确后缀判断是否已注入，避免提示词互为子串时被误判，也保证尾随空白不会破坏重放去重。
  * @returns {{ message: object, changed: boolean }}
  */
 function appendText(message, text) {
@@ -172,7 +173,7 @@ function appendText(message, text) {
   }
   if (idx < 0) return { message, changed: false }
   const original = blocks[idx].text
-  if (original.indexOf(text) !== -1) return { message, changed: false }
+  if (original === text || original.endsWith('\n\n' + text)) return { message, changed: false }
   const nextText = original ? original.replace(/\s+$/, '') + '\n\n' + text : text
   const content = blocks.slice()
   content[idx] = { ...blocks[idx], text: nextText }
@@ -210,6 +211,7 @@ export function apply(ctx) {
     const sessionId = sessionIdOf(payload && payload.agent)
     const texts = modeTextsOf(selectionOf(sessionId))
     if (texts.length === 0) return decision
+    const text = texts.join('\n\n')
 
     const list = Array.isArray(decision.messages) ? decision.messages.slice() : []
     if (list.length === 0) return decision
@@ -222,13 +224,7 @@ export function apply(ctx) {
     if (target < 0) return decision
 
     try {
-      let message = list[target]
-      let changed = false
-      for (const text of texts) {
-        const result = appendText(message, text)
-        message = result.message
-        changed = changed || result.changed
-      }
+      const { message, changed } = appendText(list[target], text)
       if (!changed) return decision
       list[target] = message
       return { ...decision, messages: list }

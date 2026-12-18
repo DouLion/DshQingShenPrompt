@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     const module = { exports: {} }
     const exports = module.exports
     const React = require('react')
-    const { createElement: h, useState, useEffect } = React
+    const { createElement: h, useState, useEffect, useRef } = React
 
     // 兜底列表：服务端 GET 拿不到时用；正常情况下按钮由服务端返回的 modes 渲染
     const FALLBACK_MODES = [
@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
       dark: {
         barBg: '#20242a', barBorder: '#3a4048', inputBg: '#16191d',
         caption: '#9aa1ab', btnColor: '#c9ced6',
-        onBg: '#6991d6', onColor: '#ffffff',
+        onBg: '#3b6dbd', onColor: '#ffffff',
         diag: '#6b7280', danger: '#e5a0a0',
       },
       light: {
@@ -122,22 +122,19 @@ window.__ModuleLoader__.load({
       fontSize: 12, lineHeight: '20px', userSelect: 'none', opacity: 0.95,
     })
 
-    const btnStyle = (C, on) => on
-      ? {
-          border: 'none', borderRadius: 7, padding: '3px 12px', fontSize: 12,
-          lineHeight: '18px', cursor: 'pointer', fontWeight: 600,
-          background: C.onBg, color: C.onColor,
-        }
-      : {
-          border: 'none', borderRadius: 7, padding: '3px 12px', fontSize: 12,
-          lineHeight: '18px', cursor: 'pointer',
-          background: 'transparent', color: C.btnColor,
-        }
+    const btnStyle = (C, on, disabled = false) => ({
+      border: 'none', borderRadius: 7, padding: '3px 12px', fontSize: 12,
+      lineHeight: '18px', cursor: disabled ? 'wait' : 'pointer',
+      opacity: disabled ? 0.55 : 1,
+      ...(on
+        ? { fontWeight: 600, background: C.onBg, color: C.onColor }
+        : { background: 'transparent', color: C.btnColor }),
+    })
 
-    const plusStyle = (C) => ({
+    const plusStyle = (C, disabled = false) => ({
       border: `1px solid ${C.barBorder}`, borderRadius: 7,
       width: 22, height: 22, lineHeight: '18px',
-      fontSize: 14, cursor: 'pointer', padding: 0,
+      fontSize: 14, cursor: disabled ? 'wait' : 'pointer', opacity: disabled ? 0.55 : 1, padding: 0,
       background: 'transparent', color: C.caption,
     })
 
@@ -182,6 +179,16 @@ window.__ModuleLoader__.load({
     })
 
     const labelStyle = (C) => ({ fontSize: 11, color: C.caption, margin: '8px 0 4px' })
+
+    const statusStyle = (C, color = C.caption) => ({
+      marginLeft: 'auto', fontSize: 11, whiteSpace: 'nowrap', color,
+    })
+
+    const retryStyle = (C) => ({
+      ...statusStyle(C, C.danger),
+      border: 'none', background: 'transparent', padding: 0,
+      cursor: 'pointer', textDecoration: 'underline', fontFamily: 'inherit',
+    })
 
     /* ==================== 工具 ==================== */
 
@@ -233,9 +240,14 @@ window.__ModuleLoader__.load({
       const C = PALETTE[dark ? 'dark' : 'light']
 
       const [modes, setModes] = useState(FALLBACK_MODES)
-      const [selectedIds, setSelectedIds] = useState([FALLBACK_MODES[0].id])
+      const [selectedIds, setSelectedIds] = useState([])
+      const [loadedSessionId, setLoadedSessionId] = useState(null)
       const [savingSelection, setSavingSelection] = useState(false)
-      const [diag, setDiag] = useState('')
+      const [diag, setDiag] = useState('加载中…')
+      const [loadVersion, setLoadVersion] = useState(0)
+      const selectedIdsRef = useRef([])
+      const requestSeq = useRef(0)
+      const selectionReady = loadedSessionId === sessionId
 
       const [panelOpen, setPanelOpen] = useState(false)
       const [cfg, setCfg] = useState({ default: '', modes: [] })
@@ -247,12 +259,19 @@ window.__ModuleLoader__.load({
       // 挂载时读一次：模式列表 + 当前选择
       useEffect(() => {
         let cancelled = false
+        const seq = ++requestSeq.current
+        selectedIdsRef.current = []
+        setSelectedIds([])
+        setLoadedSessionId(null)
+        setSavingSelection(false)
+        setDiag('加载中…')
         ;(async () => {
           try {
             const res = await fetch(MODE_ENDPOINT, { credentials: 'same-origin' })
-            if (!res.ok) { if (!cancelled) setDiag('read ' + res.status); return }
+            if (cancelled || seq !== requestSeq.current) return
+            if (!res.ok) { setDiag('读取失败'); return }
             const data = await res.json()
-            if (cancelled) return
+            if (cancelled || seq !== requestSeq.current) return
 
             const list = normalizeModes(data.modes)
             const fallback = list.length ? list : FALLBACK_MODES.map((m) => ({ ...m, prompt: '' }))
@@ -262,23 +281,29 @@ window.__ModuleLoader__.load({
               ? data.defaultMode
               : fallback[0].id
             const hasCurrent = !!data.selections && Object.hasOwn(data.selections, sessionId)
-            setSelectedIds(normalizeSelection(hasCurrent ? data.selections[sessionId] : [dflt], fallback))
+            const nextIds = normalizeSelection(hasCurrent ? data.selections[sessionId] : [dflt], fallback)
+            selectedIdsRef.current = nextIds
+            setSelectedIds(nextIds)
+            setLoadedSessionId(sessionId)
+            setDiag(nextIds.length ? '已保存' : '未选择（不追加）')
           } catch (e) {
-            if (!cancelled) setDiag('read err')
+            if (!cancelled && seq === requestSeq.current) setDiag('读取失败')
           }
         })()
         return () => { cancelled = true }
-      }, [sessionId])
+      }, [sessionId, loadVersion])
 
       const toggle = async (id) => {
-        if (savingSelection) return
-        const nextIds = selectedIds.includes(id)
-          ? selectedIds.filter((item) => item !== id)
-          : modes.filter((m) => m.id === id || selectedIds.includes(m.id)).map((m) => m.id)
-        const previousIds = selectedIds
+        if (savingSelection || !selectionReady) return
+        const previousIds = selectedIdsRef.current
+        const nextIds = previousIds.includes(id)
+          ? previousIds.filter((item) => item !== id)
+          : modes.filter((m) => m.id === id || previousIds.includes(m.id)).map((m) => m.id)
+        const seq = ++requestSeq.current
+        selectedIdsRef.current = nextIds
         setSelectedIds(nextIds)
         setSavingSelection(true)
-        setDiag('saving…')
+        setDiag('保存中…')
         try {
           const res = await fetch(MODE_ENDPOINT, {
             method: 'PUT',
@@ -286,13 +311,26 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ sessionId, modes: nextIds }),
           })
-          setDiag(res.ok ? 'saved' : ('save ' + res.status))
-          if (!res.ok) setSelectedIds(previousIds)
+          if (seq !== requestSeq.current) return
+          if (!res.ok) {
+            selectedIdsRef.current = previousIds
+            setSelectedIds(previousIds)
+            setDiag('保存失败，已恢复')
+            return
+          }
+          const data = await res.json().catch(() => null)
+          if (seq !== requestSeq.current) return
+          const confirmed = normalizeSelection((data && data.applied && data.applied.modes) || nextIds, modes)
+          selectedIdsRef.current = confirmed
+          setSelectedIds(confirmed)
+          setDiag(confirmed.length ? '已保存' : '未选择（不追加）')
         } catch (e) {
+          if (seq !== requestSeq.current) return
+          selectedIdsRef.current = previousIds
           setSelectedIds(previousIds)
-          setDiag('save err')
+          setDiag('网络错误，已恢复')
         } finally {
-          setSavingSelection(false)
+          if (seq === requestSeq.current) setSavingSelection(false)
         }
       }
 
@@ -304,6 +342,7 @@ window.__ModuleLoader__.load({
       const startNew = () => { setSelId(''); setLabel(''); setPrompt('') }
 
       const openPanel = async () => {
+        if (!selectionReady || savingSelection) return
         setPanelOpen(true)
         setBusy(false)
         try {
@@ -326,7 +365,10 @@ window.__ModuleLoader__.load({
         const list = normalizeModes(data.modes)
         setCfg({ default: data.default || (list[0] && list[0].id) || '', modes: list })
         setModes(list.map((m) => ({ id: m.id, label: m.label })))
-        setSelectedIds((prev) => normalizeSelection(prev, list))
+        const nextIds = normalizeSelection(selectedIdsRef.current, list)
+        selectedIdsRef.current = nextIds
+        setSelectedIds(nextIds)
+        setDiag(nextIds.length ? '已保存' : '未选择（不追加）')
       }
 
       const save = async () => {
@@ -345,9 +387,8 @@ window.__ModuleLoader__.load({
           applyServerConfig(data)
           setPanelOpen(false)
           setSelId('')
-          setDiag('saved')
         } catch (e) {
-          setDiag('save err')
+          setDiag('保存失败')
         }
         setBusy(false)
       }
@@ -363,9 +404,8 @@ window.__ModuleLoader__.load({
           applyServerConfig(data)
           setPanelOpen(false)
           setSelId('')
-          setDiag('deleted')
         } catch (e) {
-          setDiag('delete err')
+          setDiag('删除失败')
         }
         setBusy(false)
       }
@@ -420,24 +460,42 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', { style: WRAP_COL },
-        h('div', { style: barStyle(C), title: '可多选：发送时按顺序追加所选模式的指令' },
-          h('span', { style: { opacity: 0.7, marginRight: 2, color: C.caption } }, '请神'),
-          ...modes.map((m) =>
-            h('button', {
+        h('div', { style: barStyle(C), title: '可多选：发送时按顺序追加所选模式的指令', 'aria-busy': savingSelection },
+          h('span', { style: { marginRight: 2, color: C.caption } }, '请神 · 可多选'),
+          ...modes.map((m) => {
+            const selected = selectedIds.includes(m.id)
+            return h('button', {
               key: m.id,
               type: 'button',
-              style: btnStyle(C, selectedIds.includes(m.id)),
-              'aria-pressed': selectedIds.includes(m.id),
-              disabled: savingSelection,
+              style: btnStyle(C, selected, !selectionReady || savingSelection),
+              'aria-pressed': selected,
+              'aria-disabled': !selectionReady || savingSelection || undefined,
+              disabled: !selectionReady,
               onClick: () => toggle(m.id),
-            }, m.label)),
+            }, selected ? m.label + ' ✓' : m.label)
+          }),
           h('button', {
             type: 'button',
-            style: plusStyle(C),
+            style: plusStyle(C, !selectionReady || savingSelection),
+            'aria-disabled': !selectionReady || savingSelection || undefined,
+            disabled: !selectionReady,
             title: '管理模式（新增/编辑/删除）',
             onClick: openPanel,
           }, '+'),
-          h('span', { style: { marginLeft: 'auto', opacity: 0.55, fontSize: 10, whiteSpace: 'nowrap', color: C.diag } }, diag),
+          selectionReady
+            ? h('span', {
+                role: 'status',
+                'aria-live': 'polite',
+                style: statusStyle(C, /失败|错误|不能为空|已存在/.test(diag) ? C.danger : C.caption),
+              }, diag)
+            : (diag === '读取失败'
+                ? h('button', {
+                    type: 'button',
+                    'aria-live': 'polite',
+                    style: retryStyle(C),
+                    onClick: () => setLoadVersion((v) => v + 1),
+                  }, '读取失败，重试')
+                : h('span', { role: 'status', 'aria-live': 'polite', style: statusStyle(C) }, '加载中…')),
         ),
         panel,
       )
