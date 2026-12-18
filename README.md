@@ -1,8 +1,8 @@
 # 请神 · dsh-qingshen
 
-给 [DeepSeek Harness](https://deepseek.com/harness/) 用的模式切换插件：**在消息发送的那一刻**按当前模式把一段文本追加进消息，输入框里始终只有你自己写的话。
+给 [DeepSeek Harness](https://deepseek.com/harness/) 用的模式切换插件：**在消息发送的那一刻**，按当前会话选中的一个或多个模式追加指令文本，输入框里始终只有你自己写的话。
 
-默认两个模式：
+内置两个默认模式（`modes.json` 可继续添加）：
 
 | 模式 | 行为 |
 |---|---|
@@ -16,10 +16,10 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 ```
 浏览器半                         宿主半
 ─────────                       ─────────
-[张飞][诸葛亮]                    agent/pre-step
+[张飞✓][诸葛亮][验收检查✓]        agent/pre-step
    │                                 │
-   │ PUT /qingshen/mode              │ 读取当前模式
-   │ {sessionId, mode}               │ 追加到最后一条人类消息
+   │ PUT /qingshen/mode              │ 读取所选模式
+   │ {sessionId, modes:[...]}        │ 追加提示词到最后一条人类消息
    ▼                                 ▼
 宿主内存 selections            返回 { ...decision, messages }
 ```
@@ -34,8 +34,8 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.2.0）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.2.0/dsh-qingshen-2.2.0.tgz`
+- 指定版本（示例为 v2.3.0）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.3.0/dsh-qingshen-2.3.0.tgz`
 
 或者用命令行：
 
@@ -48,22 +48,22 @@ dsh plugin --profile <profile> add https://github.com/DouLion/DshQingShenPrompt/
 ### 本地目录 / GitHub 源码安装（开发时用）
 
 ```bash
-# 从本地目录安装（开发时用，改完重启即生效）
+# 从本地目录安装（开发时用）
 dsh plugin --profile <profile> add /path/to/dsh-qingshen
 
 # 从 GitHub 源码安装
 dsh plugin --profile <profile> add github:DouLion/DshQingShenPrompt
 ```
 
-装完**重启该 profile**。Desktop 用户在托盘图标右键退出再打开。
+DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启 DSH；仅在禁用 HMR 的 profile 上按宿主提示重启。
 
 ### 发布新版本
 
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.2.0
-git push origin v2.2.0
+git tag v2.3.0
+git push origin v2.3.0
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -73,12 +73,22 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 输入框上方右侧会出现：
 
 ```
-请神  [张飞] [诸葛亮]   saved
+请神  [张飞] [诸葛亮] [验收检查]   saved
 ```
 
-点「诸葛亮」→ 下一条起不再追加；点回「张飞」→ 恢复追加。选择是**按会话**的，不同会话互不干扰。
+每个模式按钮都是独立的开关，**可以同时选中多个**：
 
-> `saved` 是写入状态提示。如果显示 `405` / `404`，说明宿主路由没挂上，此时会退回默认的张飞模式。
+- 点亮任意多个模式 → 发送时按 `modes.json` 中的模式顺序追加它们的非空提示词，提示词之间空一行；
+- 再次点击已点亮的按钮 → 取消该模式；全部取消时不追加任何文本；
+- 选择是**按会话**保存的，不同会话互不干扰。
+
+> `saved` 是写入状态提示。如果显示 `405` / `404`，说明宿主路由没挂上，此时使用默认的张飞模式。
+
+### 宿主路由
+
+- `GET /qingshen/mode`：返回 `{ selections, modes, defaultMode }`，其中每个会话的 `selections[sessionId]` 是模式 id 数组。
+- `PUT /qingshen/mode`：请求体为 `{ sessionId, modes: ["zhangfei", "验收检查"] }`；`modes: []` 表示不追加。旧的 `{ sessionId, mode: "zhangfei" }` 写法仍兼容。
+- `GET/PUT /qingshen/config`：读写模式配置。
 
 ## 配置（modes.json）
 
@@ -163,7 +173,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.2.0`
+- 版本：`2.3.0`
 
 ## 许可
 

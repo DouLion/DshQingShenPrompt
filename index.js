@@ -1,8 +1,8 @@
 /**
  * 请神 —— Host 半边（真正的注入点）
  *
- * 在 agent/pre-step 瀑布里改写 decision.messages：把当前模式绑定的文本
- * 追加到最后一条"人类写的"用户消息上。输入框完全不参与，用户看不到。
+ * 在 agent/pre-step 瀑布里改写 decision.messages：把当前会话选中的
+ * 所有模式绑定的文本追加到最后一条"人类写的"用户消息上。输入框完全不参与。
  *
  * 模式与提示词来自同目录的 modes.json（可热改，见 README）。
  * 浏览器半通过两个路由操作：
@@ -17,7 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.2.0'
+export const version = '2.3.0'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []
@@ -113,16 +113,34 @@ try {
 
 /* ==================== 会话选择（宿主内存） ==================== */
 
-/** @type {Map<string, string>} sessionId -> modeId */
+/** @type {Map<string, string[]>} sessionId -> modeIds */
 const selections = new Map()
 
-function modeOf(modeId) {
-  const key = typeof modeId === 'string' && modeId.length > 0 ? modeId : config.default
-  return config.modes.find((m) => m.id === key) || config.modes[0]
+/** 只保留当前配置中存在的模式 id，去重并按配置顺序排列。 */
+function normalizeSelection(value) {
+  const raw = Array.isArray(value) ? value : (typeof value === 'string' ? [value] : [])
+  const wanted = new Set(raw.filter((id) => typeof id === 'string'))
+  return config.modes.filter((m) => wanted.has(m.id)).map((m) => m.id)
 }
 
-function modeTextOf(modeId) {
-  return modeOf(modeId).prompt
+/** 没有会话记录时使用默认模式；显式保存的空数组表示不追加。 */
+function selectionOf(sessionId) {
+  if (!selections.has(sessionId)) return normalizeSelection([config.default])
+  return normalizeSelection(selections.get(sessionId))
+}
+
+function serializeSelections() {
+  return Object.fromEntries(
+    Array.from(selections.keys(), (sessionId) => [sessionId, normalizeSelection(selections.get(sessionId))]),
+  )
+}
+
+function modeTextsOf(modeIds) {
+  const wanted = new Set(modeIds)
+  return config.modes
+    .filter((m) => wanted.has(m.id))
+    .map((m) => m.prompt)
+    .filter((text) => typeof text === 'string' && text.trim().length > 0)
 }
 
 function sessionIdOf(agent) {
@@ -190,8 +208,8 @@ export function apply(ctx) {
     if (!decision || decision.kind === 'reject') return decision
 
     const sessionId = sessionIdOf(payload && payload.agent)
-    const text = modeTextOf(selections.get(sessionId) || config.default)
-    if (!text) return decision
+    const texts = modeTextsOf(selectionOf(sessionId))
+    if (texts.length === 0) return decision
 
     const list = Array.isArray(decision.messages) ? decision.messages.slice() : []
     if (list.length === 0) return decision
@@ -204,7 +222,13 @@ export function apply(ctx) {
     if (target < 0) return decision
 
     try {
-      const { message, changed } = appendText(list[target], text)
+      let message = list[target]
+      let changed = false
+      for (const text of texts) {
+        const result = appendText(message, text)
+        message = result.message
+        changed = changed || result.changed
+      }
       if (!changed) return decision
       list[target] = message
       return { ...decision, messages: list }
@@ -231,7 +255,7 @@ export function apply(ctx) {
         try {
           if (req.method === 'GET' || req.method === 'HEAD') {
             send(200, {
-              selections: Object.fromEntries(selections),
+              selections: serializeSelections(),
               modes: config.modes.map((m) => ({ id: m.id, label: m.label })),
               defaultMode: config.default,
             })
@@ -241,12 +265,21 @@ export function apply(ctx) {
 
           const body = await readBody(req)
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
-          const modeId = typeof body.mode === 'string' ? body.mode : ''
           if (!sessionId) { send(400, { error: 'expected {"sessionId": string, "mode": string}' }); return }
-          if (!config.modes.some((m) => m.id === modeId)) { send(400, { error: 'unknown mode' }); return }
+          let rawSelection
+          if (Object.hasOwn(body, 'modes')) rawSelection = body.modes
+          else if (Object.hasOwn(body, 'mode')) rawSelection = typeof body.mode === 'string' ? [body.mode] : null
+          if (!Array.isArray(rawSelection) || rawSelection.some((id) => typeof id !== 'string' || !config.modes.some((m) => m.id === id))) {
+            send(400, { error: 'expected {"sessionId": string, "modes": string[]}' })
+            return
+          }
 
-          selections.set(sessionId, modeId)
-          send(200, { applied: { sessionId, mode: modeId }, selections: Object.fromEntries(selections) })
+          const selected = normalizeSelection(rawSelection)
+          selections.set(sessionId, selected)
+          send(200, {
+            applied: { sessionId, modes: selected },
+            selections: serializeSelections(),
+          })
         } catch (error) {
           send(500, { error: error && error.message ? error.message : String(error) })
         }

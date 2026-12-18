@@ -195,6 +195,12 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    function normalizeSelection(value, modes) {
+      const raw = Array.isArray(value) ? value : (typeof value === 'string' ? [value] : [])
+      const selected = new Set(raw)
+      return modes.filter((m) => selected.has(m.id)).map((m) => m.id)
+    }
+
     async function fetchConfig() {
       const res = await fetch(CONFIG_ENDPOINT, { credentials: 'same-origin' })
       if (!res.ok) throw new Error('read ' + res.status)
@@ -227,7 +233,8 @@ window.__ModuleLoader__.load({
       const C = PALETTE[dark ? 'dark' : 'light']
 
       const [modes, setModes] = useState(FALLBACK_MODES)
-      const [modeId, setModeId] = useState(FALLBACK_MODES[0].id)
+      const [selectedIds, setSelectedIds] = useState([FALLBACK_MODES[0].id])
+      const [savingSelection, setSavingSelection] = useState(false)
       const [diag, setDiag] = useState('')
 
       const [panelOpen, setPanelOpen] = useState(false)
@@ -251,11 +258,11 @@ window.__ModuleLoader__.load({
             const fallback = list.length ? list : FALLBACK_MODES.map((m) => ({ ...m, prompt: '' }))
             setModes(fallback)
 
-            const current = data.selections && data.selections[sessionId]
             const dflt = data.defaultMode && fallback.some((m) => m.id === data.defaultMode)
               ? data.defaultMode
               : fallback[0].id
-            setModeId(current && fallback.some((m) => m.id === current) ? current : dflt)
+            const hasCurrent = !!data.selections && Object.hasOwn(data.selections, sessionId)
+            setSelectedIds(normalizeSelection(hasCurrent ? data.selections[sessionId] : [dflt], fallback))
           } catch (e) {
             if (!cancelled) setDiag('read err')
           }
@@ -263,19 +270,29 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [sessionId])
 
-      const pick = async (id) => {
-        setModeId(id)
+      const toggle = async (id) => {
+        if (savingSelection) return
+        const nextIds = selectedIds.includes(id)
+          ? selectedIds.filter((item) => item !== id)
+          : modes.filter((m) => m.id === id || selectedIds.includes(m.id)).map((m) => m.id)
+        const previousIds = selectedIds
+        setSelectedIds(nextIds)
+        setSavingSelection(true)
         setDiag('saving…')
         try {
           const res = await fetch(MODE_ENDPOINT, {
             method: 'PUT',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, mode: id }),
+            body: JSON.stringify({ sessionId, modes: nextIds }),
           })
           setDiag(res.ok ? 'saved' : ('save ' + res.status))
+          if (!res.ok) setSelectedIds(previousIds)
         } catch (e) {
+          setSelectedIds(previousIds)
           setDiag('save err')
+        } finally {
+          setSavingSelection(false)
         }
       }
 
@@ -309,7 +326,7 @@ window.__ModuleLoader__.load({
         const list = normalizeModes(data.modes)
         setCfg({ default: data.default || (list[0] && list[0].id) || '', modes: list })
         setModes(list.map((m) => ({ id: m.id, label: m.label })))
-        setModeId((prev) => (list.some((m) => m.id === prev) ? prev : (data.default || list[0].id)))
+        setSelectedIds((prev) => normalizeSelection(prev, list))
       }
 
       const save = async () => {
@@ -403,14 +420,16 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', { style: WRAP_COL },
-        h('div', { style: barStyle(C), title: '张飞=发送时追加执行纪律；诸葛亮=不追加' },
+        h('div', { style: barStyle(C), title: '可多选：发送时按顺序追加所选模式的指令' },
           h('span', { style: { opacity: 0.7, marginRight: 2, color: C.caption } }, '请神'),
           ...modes.map((m) =>
             h('button', {
               key: m.id,
               type: 'button',
-              style: btnStyle(C, modeId === m.id),
-              onClick: () => pick(m.id),
+              style: btnStyle(C, selectedIds.includes(m.id)),
+              'aria-pressed': selectedIds.includes(m.id),
+              disabled: savingSelection,
+              onClick: () => toggle(m.id),
             }, m.label)),
           h('button', {
             type: 'button',
