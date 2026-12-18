@@ -34,8 +34,8 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.3.1）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.3.1/dsh-qingshen-2.3.1.tgz`
+- 指定版本（示例为 v2.4.0）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.4.0/dsh-qingshen-2.4.0.tgz`
 
 或者用命令行：
 
@@ -62,8 +62,8 @@ DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.3.1
-git push origin v2.3.1
+git tag v2.4.0
+git push origin v2.4.0
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -80,7 +80,7 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 
 - 点亮任意多个模式 → 发送时按 `modes.json` 中的模式顺序追加它们的非空提示词，提示词之间空一行；
 - 再次点击已点亮的按钮 → 取消该模式；全部取消时不追加任何文本；
-- 选择是**按会话**保存的，不同会话互不干扰；
+- 选择是**按会话持久化**的，不同会话分别记住自己的上一次选择；
 - 选中的按钮会显示 `✓`；全部取消后状态栏明确显示「未选择（不追加）」；
 - 状态栏会显示「已保存」「保存中…」「保存失败，已恢复」等反馈；首次读取完成前按钮保持禁用，避免覆盖已保存的选择。
 
@@ -91,6 +91,33 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 - `GET /qingshen/mode`：返回 `{ selections, modes, defaultMode }`，其中每个会话的 `selections[sessionId]` 是模式 id 数组。
 - `PUT /qingshen/mode`：请求体为 `{ sessionId, modes: ["zhangfei", "验收检查"] }`；`modes: []` 表示不追加。旧的 `{ sessionId, mode: "zhangfei" }` 写法仍兼容。
 - `GET/PUT /qingshen/config`：读写模式配置。
+
+## 会话选择持久化
+
+每次切换模式都会先把该 `sessionId` 的选择写入当前 profile 的状态文件，再更新内存并返回成功：
+
+```text
+<DSH_PROFILE_DIR>/.qingshen/selections.json
+```
+
+没有 `DSH_PROFILE_DIR` 时落在插件目录的 `.qingshen/selections.json`。文件格式：
+
+```json
+{
+  "version": 1,
+  "selections": {
+    "session-a": ["zhangfei", "验收检查"],
+    "session-b": [],
+    "session-c": ["zhugeliang"]
+  }
+}
+```
+
+- **同一会话**：发消息、刷新页面、插件热更新、DSH 重启后，仍使用上一次成功保存的选择。
+- **不同会话**：按 `sessionId` 分别记录，互不覆盖；从未选择过的新会话使用 `modes.json` 的 `default`。
+- **显式空选择**：保存为 `[]`，重启后仍是不追加，而不会退回默认模式。
+- **模式配置变化**：删除模式时，各会话里对应的旧 id 会自动剔除；新增模式不会自动选中。
+- **写入失败**：`PUT /qingshen/mode` 返回错误，宿主保留上一次成功保存的选择，界面回滚并提示。
 
 ## 配置（modes.json）
 
@@ -154,7 +181,7 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 
 ## 已知限制
 
-- **模式选择存在宿主进程内存里，重启 DSH 会回到缺省模式**。想常驻请把 `modes.json` 的 `default` 改成你要的。
+- **选择按 sessionId 持久化，不跟随会话分叉或删除自动复制/清理**；需要全新默认选择时，新建会话或在该会话里重新点选即可。
 - 依赖宿主 `agent/pre-step` 的 `decision.messages` 可改写这一行为。DSH 若修改该签名需要跟着调整；同类插件 [dsh-prompt-injector](https://github.com/yukk4159-bit/dsh-prompt-injector) 用的是同一个接缝。
 - 注入后的文本会进入会话日志——这是有意的：记录应当等于模型真正收到的内容。
 
@@ -175,7 +202,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.3.1`
+- 版本：`2.4.0`
 
 ## 许可
 

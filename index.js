@@ -5,6 +5,8 @@
  * 所有模式绑定的文本追加到最后一条"人类写的"用户消息上。输入框完全不参与。
  *
  * 模式与提示词来自同目录的 modes.json（可热改，见 README）。
+ * 每个会话的选择按 sessionId 持久化到当前 DSH profile 的 .qingshen/selections.json，
+ * 页面刷新、切换会话、插件热更新和 DSH 重启后都能恢复。
  * 浏览器半通过两个路由操作：
  *   /qingshen/mode    会话选择（GET/PUT）
  *   /qingshen/config  配置读写（GET/PUT）
@@ -17,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.3.1'
+export const version = '2.4.0'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []
@@ -32,6 +34,9 @@ const HERE = (() => {
   }
 })()
 const CONFIG_FILE = path.join(HERE, 'modes.json')
+const SELECTIONS_FILE = process.env.DSH_PROFILE_DIR
+  ? path.join(process.env.DSH_PROFILE_DIR, '.qingshen', 'selections.json')
+  : path.join(HERE, '.qingshen', 'selections.json')
 
 /** 内置默认；modes.json 缺失/损坏时用它，保证插件仍可用 */
 const BUILTIN = {
@@ -94,6 +99,8 @@ function loadConfig() {
 function persist(norm) {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify({ default: norm.default, modes: norm.modes }, null, 2) + '\n', 'utf8')
   config = norm
+  reconcileSelections()
+  persistSelections(selections)
 }
 
 /** @type {{default: string, modes: Array<{id: string, label: string, prompt: string}>}} */
@@ -105,16 +112,18 @@ try {
     const name = filename ? String(filename) : ''
     if (name === 'modes.json' || name.endsWith('/modes.json') || name.endsWith('\\modes.json')) {
       config = loadConfig()
+      reconcileSelections()
+      try { persistSelections(selections) } catch (e) { /* 配置热改仍生效，下次成功保存选择时重试落盘 */ }
     }
   })
 } catch (e) {
   /* 不支持 watch 时忽略 */
 }
 
-/* ==================== 会话选择（宿主内存） ==================== */
+/* ==================== 会话选择（按 profile 持久化） ==================== */
 
 /** @type {Map<string, string[]>} sessionId -> modeIds */
-const selections = new Map()
+const selections = loadSelections()
 
 /** 只保留当前配置中存在的模式 id，去重并按配置顺序排列。 */
 function normalizeSelection(value) {
@@ -129,10 +138,54 @@ function selectionOf(sessionId) {
   return normalizeSelection(selections.get(sessionId))
 }
 
-function serializeSelections() {
+function serializeSelections(source = selections) {
   return Object.fromEntries(
-    Array.from(selections.keys(), (sessionId) => [sessionId, normalizeSelection(selections.get(sessionId))]),
+    Array.from(source.keys(), (sessionId) => [sessionId, normalizeSelection(source.get(sessionId))]),
   )
+}
+
+/** 配置删除了模式时，同步清理内存里的旧 id，避免以后重新加回同名模式时复活旧选择。 */
+function reconcileSelections() {
+  for (const [sessionId, value] of selections) selections.set(sessionId, normalizeSelection(value))
+}
+
+function loadSelections() {
+  const next = new Map()
+  let parsed
+  try {
+    parsed = JSON.parse(fs.readFileSync(SELECTIONS_FILE, 'utf8'))
+  } catch (e) {
+    return next
+  }
+  if (!parsed || parsed.version !== 1 || !parsed.selections || typeof parsed.selections !== 'object' || Array.isArray(parsed.selections)) {
+    return next
+  }
+  for (const [sessionId, value] of Object.entries(parsed.selections)) {
+    if (!sessionId || !Array.isArray(value)) continue
+    next.set(sessionId, normalizeSelection(value))
+  }
+  return next
+}
+
+function persistSelections(next) {
+  const payload = JSON.stringify({ version: 1, selections: serializeSelections(next) }, null, 2) + '\n'
+  const temp = `${SELECTIONS_FILE}.${process.pid}.tmp`
+  fs.mkdirSync(path.dirname(SELECTIONS_FILE), { recursive: true })
+  try {
+    fs.writeFileSync(temp, payload, { encoding: 'utf8', mode: 0o600 })
+    fs.renameSync(temp, SELECTIONS_FILE)
+  } catch (error) {
+    try { fs.unlinkSync(temp) } catch (e) { /* 临时文件可能尚未创建 */ }
+    throw error
+  }
+}
+
+/** 先落盘再更新内存；写入失败时保留上一次成功保存的选择。 */
+function saveSelection(sessionId, selected) {
+  const next = new Map(selections)
+  next.set(sessionId, selected)
+  persistSelections(next)
+  selections.set(sessionId, selected)
 }
 
 function modeTextsOf(modeIds) {
@@ -261,7 +314,7 @@ export function apply(ctx) {
 
           const body = await readBody(req)
           const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
-          if (!sessionId) { send(400, { error: 'expected {"sessionId": string, "mode": string}' }); return }
+          if (!sessionId) { send(400, { error: 'expected {"sessionId": string, "modes": string[]}' }); return }
           let rawSelection
           if (Object.hasOwn(body, 'modes')) rawSelection = body.modes
           else if (Object.hasOwn(body, 'mode')) rawSelection = typeof body.mode === 'string' ? [body.mode] : null
@@ -271,7 +324,7 @@ export function apply(ctx) {
           }
 
           const selected = normalizeSelection(rawSelection)
-          selections.set(sessionId, selected)
+          saveSelection(sessionId, selected)
           send(200, {
             applied: { sessionId, modes: selected },
             selections: serializeSelections(),
