@@ -29,7 +29,7 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 ## 安装
 
-> 需要 DSH `^0.4.0-rc.1`（`engines.dsh`），更旧的 DSH 请使用 v2.4.0。
+> 需要 DSH `^0.4.0-rc.1`（`engines.dsh`），更旧的 DSH 请使用 v2.4.0。配置热更新使用轮询，不占用插件目录句柄，Windows 上升级不会卡住目录。
 
 ### 从 Release 安装
 
@@ -37,8 +37,8 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.5.1）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.5.1/dsh-qingshen-2.5.1.tgz`
+- 指定版本（示例为 v2.5.2）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.5.2/dsh-qingshen-2.5.2.tgz`
 
 或者用命令行：
 
@@ -65,8 +65,8 @@ DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.5.1
-git push origin v2.5.1
+git tag v2.5.2
+git push origin v2.5.2
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -201,7 +201,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.5.1`
+- 版本：`2.5.2`
 
 ## 许可
 

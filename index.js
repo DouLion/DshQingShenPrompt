@@ -19,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.5.1'
+export const version = '2.5.2'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []
@@ -132,18 +132,24 @@ function persist(norm) {
 /** @type {{default: string, modes: Array<{id: string, label: string, prompt: string}>}} */
 let config = loadConfig()
 
-// 热更新：改了 modes.json 不用重启（监听目录，兼容文件被整体替换）
-try {
-  fs.watch(HERE, (event, filename) => {
-    const name = filename ? String(filename) : ''
-    if (name === 'modes.json' || name.endsWith('/modes.json') || name.endsWith('\\modes.json')) {
-      config = loadConfig()
-      reconcileSelections()
-      try { persistSelections(selections) } catch (e) { /* 配置热改仍生效，下次成功保存选择时重试落盘 */ }
-    }
-  })
-} catch (e) {
-  /* 不支持 watch 时忽略 */
+/**
+ * 热更新：轮询 modes.json，不用重启。
+ * 用 watchFile 而不是 watch：后者会在 Windows 上长期占用插件目录句柄，
+ * 导致插件升级时 pnpm 无法替换 node_modules/dsh-qingshen 目录。
+ */
+function startConfigWatch(ctx) {
+  const listener = (curr, prev) => {
+    if (curr.mtimeMs === prev.mtimeMs && curr.ctimeMs === prev.ctimeMs) return
+    config = loadConfig()
+    reconcileSelections()
+    try { persistSelections(selections) } catch (e) { /* 配置热改仍生效，下次成功保存选择时重试落盘 */ }
+  }
+  try {
+    fs.watchFile(CONFIG_FILE, { interval: 1000 }, listener)
+    ctx.effect(() => () => fs.unwatchFile(CONFIG_FILE, listener), 'qingshen: config watcher')
+  } catch (e) {
+    /* 不支持 watchFile 时忽略 */
+  }
 }
 
 /* ==================== 会话选择（按 profile 持久化） ==================== */
@@ -282,6 +288,8 @@ async function readBody(req) {
 /* ==================== 装配 ==================== */
 
 export function apply(ctx) {
+  startConfigWatch(ctx)
+
   /* ---- 1. 注入 ---- */
   ctx.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
