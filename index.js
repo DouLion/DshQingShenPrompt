@@ -19,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.5.0'
+export const version = '2.5.1'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []

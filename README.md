@@ -29,14 +29,16 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 ## 安装
 
+> 需要 DSH `^0.4.0-rc.1`（`engines.dsh`），更旧的 DSH 请使用 v2.4.0。
+
 ### 从 Release 安装
 
 在 DSH 的 **Plugins → Add plugin** 里粘贴下面任一个地址：
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.5.0）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.5.0/dsh-qingshen-2.5.0.tgz`
+- 指定版本（示例为 v2.5.1）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.5.1/dsh-qingshen-2.5.1.tgz`
 
 或者用命令行：
 
@@ -63,8 +65,8 @@ DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.5.0
-git push origin v2.5.0
+git tag v2.5.1
+git push origin v2.5.1
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -143,7 +145,7 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 
 改完保存即生效（宿主监听文件变化）；浏览器**刷新一次**按钮就按新列表出现。
 
-> v2.5.0 起内置模式 id 为 `efficient` / `subagent` / `mcp`；旧内置 `zhangfei` / `zhugeliang` / `验收检查` 已移除，各会话里这些旧 id 的已保存选择会在加载时自动清理。
+> v2.5.1 起内置模式 id 为 `efficient` / `subagent` / `mcp`；旧内置 `zhangfei` / `zhugeliang` / `验收检查` 已移除，各会话里这些旧 id 的已保存选择会在加载时自动清理。
 
 ### 加一个新模式
 
@@ -199,7 +201,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.5.0`
+- 版本：`2.5.1`
 
 ## 许可
 

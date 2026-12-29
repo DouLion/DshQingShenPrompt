@@ -1,6 +1,6 @@
 {
   "name": "dsh-qingshen",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "type": "module",
   "description": "请神：按会话持久化多选模式，并在消息发送时追加所选指令文本",
   "keywords": [
@@ -12,7 +12,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "dsh": ">=0.2.0-rc.2 <0.4.0-0"
+    "dsh": "^0.4.0-rc.1"
   },
   "repository": {
     "type": "git",
