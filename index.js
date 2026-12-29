@@ -19,7 +19,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'qingshen'
-export const version = '2.4.0'
+export const version = '2.5.0'
 
 // 不需要 LLM 之外的宿主服务；webServer 缺失时路由退化，注入仍可用
 export const inject = []
@@ -40,21 +40,46 @@ const SELECTIONS_FILE = process.env.DSH_PROFILE_DIR
 
 /** 内置默认；modes.json 缺失/损坏时用它，保证插件仍可用 */
 const BUILTIN = {
-  default: 'zhangfei',
+  // 默认不选中任何模式：新会话不追加任何提示词
+  default: '',
   modes: [
     {
-      id: 'zhangfei',
-      label: '张飞',
+      id: 'efficient',
+      label: '高效',
       prompt: [
-        '[执行纪律]',
+        '[高效模式]',
         '你的首要目标是交付可用的结果，而非穷尽分析。',
-        '- 思考仅用于消除歧义和规划步骤。信息一旦足够启动执行，立即停止分析并调用工具或输出结果。',
-        '- 若在分析中发现自己正在重复同一假设、扩展无关边界或进行自我辩论，立即判定为过度思考，并切换到执行模式。',
+        '- 思考仅用于消除歧义和规划步骤；信息一旦足够启动执行，立即停止分析并调用工具或输出结果。',
+        '- 若发现自己正在重复同一假设、扩展无关边界或进行自我辩论，立即判定为过度思考并切换到执行模式。',
+        '- 优先复用现有代码、工具和项目约定，避免不必要的重构与重复实现。',
         '- 输出结构遵循：结论/操作 → 关键依据（如有必要）→ 下一步（如有）。',
-        '- 不要以"让我再想想""从多个角度分析"作为回复的开头',
+        '- 回答尽量简短明确，不要以"让我再想想""从多个角度分析"作为回复开头。',
       ].join('\n'),
     },
-    { id: 'zhugeliang', label: '诸葛亮', prompt: '' },
+    {
+      id: 'subagent',
+      label: '子Agent',
+      prompt: [
+        '[子Agent模式]',
+        '主会话负责规划任务与监督，具体实施交给子Agent完成。',
+        '- 先拆解任务、明确验收标准与依赖关系，再分派给子Agent；每个子任务说明目标、范围、约束、相关文件/上下文和验收标准，确保子Agent可独立开工。',
+        '- 根据任务情况自行决定工作方式：相互独立、无共享写入面的子任务并行分派；存在先后依赖或会修改同一批文件的子任务串行执行。',
+        '- 持续监督子Agent的完成情况与产出质量，及时核对是否符合验收标准；子Agent遇到阻塞、偏离方向或反复尝试仍无进展时，立即停止并纠偏或重新分派，避免钻牛角尖。',
+        '- 收尾时综合各子Agent的结果并做整体验证（含相关测试），确认完成后再提交。',
+        '- 向用户汇报：已完成内容、关键改动、验证结果与遗留问题。',
+      ].join('\n'),
+    },
+    {
+      id: 'mcp',
+      label: 'MCP',
+      prompt: [
+        '[MCP模式]',
+        '优先使用 MCP 获取事实、检查用法与缺失信息。',
+        '- 开始实现或回答前，先检查当前可用的 MCP 工具/资源；涉及外部服务、平台数据、文档或环境事实时，优先从 MCP 查询用法（接口、参数、约束）和缺失信息，不凭猜测假设。',
+        '- 根据 MCP 返回的用法与数据执行，关键结论注明信息来源。',
+        '- MCP 查询不到、信息不足或工具不可用时，明确说明缺少什么，再改用其他可靠方式补齐；不要静默跳过或编造。',
+      ].join('\n'),
+    },
   ],
 }
 
@@ -77,10 +102,11 @@ function normalize(cfg) {
     if (seen.has(m.id)) return null
     seen.add(m.id)
   }
+  // 缺省模式允许为空：表示新会话默认不选中任何模式
   const def =
     typeof cfg.default === 'string' && modes.some((m) => m.id === cfg.default)
       ? cfg.default
-      : modes[0].id
+      : ''
   return { default: def, modes }
 }
 
@@ -132,9 +158,9 @@ function normalizeSelection(value) {
   return config.modes.filter((m) => wanted.has(m.id)).map((m) => m.id)
 }
 
-/** 没有会话记录时使用默认模式；显式保存的空数组表示不追加。 */
+/** 没有会话记录时使用默认模式（为空即不选中任何模式）；显式保存的空数组表示不追加。 */
 function selectionOf(sessionId) {
-  if (!selections.has(sessionId)) return normalizeSelection([config.default])
+  if (!selections.has(sessionId)) return config.default ? normalizeSelection([config.default]) : []
   return normalizeSelection(selections.get(sessionId))
 }
 

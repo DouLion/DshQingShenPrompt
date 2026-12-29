@@ -2,12 +2,13 @@
 
 给 [DeepSeek Harness](https://deepseek.com/harness/) 用的模式切换插件：**在消息发送的那一刻**，按当前会话选中的一个或多个模式追加指令文本，输入框里始终只有你自己写的话。
 
-内置两个默认模式（`modes.json` 可继续添加）：
+内置三个默认模式（`modes.json` 可继续添加），**默认不选中任何模式**（不追加任何提示词）：
 
 | 模式 | 行为 |
 |---|---|
-| **张飞**（默认） | 追加「执行纪律」段落——逼模型先交付结果，而不是无限分析 |
-| **诸葛亮** | 不追加任何内容——需要模型自由探索、深度思考时用 |
+| **高效** | 追加「高效模式」段落——逼模型先交付结果，而不是无限分析 |
+| **子Agent** | 主会话负责规划与监督，按任务依赖自行决定子Agent串行或并行，并验收成果 |
+| **MCP** | 优先从 MCP 检查用法与缺失信息，再动手实现 |
 
 ## 为什么不是把文本填进输入框
 
@@ -16,7 +17,7 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 ```
 浏览器半                         宿主半
 ─────────                       ─────────
-[张飞✓][诸葛亮][验收检查✓]        agent/pre-step
+[高效✓][子Agent][MCP]        agent/pre-step
    │                                 │
    │ PUT /qingshen/mode              │ 读取所选模式
    │ {sessionId, modes:[...]}        │ 追加提示词到最后一条人类消息
@@ -34,8 +35,8 @@ DSH 的输入框是 Lexical 编辑器，没有公开的草稿写入服务；直�
 
 - 最新版（固定文件名，始终指向最新 release）：
   `https://github.com/DouLion/DshQingShenPrompt/releases/latest/download/dsh-qingshen.tgz`
-- 指定版本（示例为 v2.4.0）：
-  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.4.0/dsh-qingshen-2.4.0.tgz`
+- 指定版本（示例为 v2.5.0）：
+  `https://github.com/DouLion/DshQingShenPrompt/releases/download/v2.5.0/dsh-qingshen-2.5.0.tgz`
 
 或者用命令行：
 
@@ -62,8 +63,8 @@ DSH 0.3+ 的标准插件管理流程会通过 HMR 热应用变更，无需重启
 改完 `package.json` 的 `version` 后，提交并推送匹配的 `v<version>` 标签：
 
 ```bash
-git tag v2.4.0
-git push origin v2.4.0
+git tag v2.5.0
+git push origin v2.5.0
 ```
 
 GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个 tarball 作为资产发布到对应的 GitHub Release。
@@ -73,23 +74,24 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 输入框上方右侧会出现：
 
 ```
-请神 · 可多选  [张飞 ✓] [诸葛亮] [验收检查 ✓]   已保存
+[高效] [子Agent] [MCP]  +
 ```
 
 每个模式按钮都是独立的开关，**可以同时选中多个**：
 
+- 默认不选中任何模式，不追加任何文本；
 - 点亮任意多个模式 → 发送时按 `modes.json` 中的模式顺序追加它们的非空提示词，提示词之间空一行；
 - 再次点击已点亮的按钮 → 取消该模式；全部取消时不追加任何文本；
 - 选择是**按会话持久化**的，不同会话分别记住自己的上一次选择；
-- 选中的按钮会显示 `✓`；全部取消后状态栏明确显示「未选择（不追加）」；
-- 状态栏会显示「已保存」「保存中…」「保存失败，已恢复」等反馈；首次读取完成前按钮保持禁用，避免覆盖已保存的选择。
+- 选中的按钮会显示 `✓`；未选择任何模式时状态栏显示「未选择（不追加）」；
+- 条栏不显示「请神 · 可多选」标题，保存成功也不显示「已保存」；「保存中…」「保存失败，已恢复」等状态仍会提示；首次读取完成前按钮保持禁用，避免覆盖已保存的选择。
 
 > 如果显示「读取失败，重试」，点击即可重新读取；仍失败时请检查插件是否已启用并被宿主加载。
 
 ### 宿主路由
 
 - `GET /qingshen/mode`：返回 `{ selections, modes, defaultMode }`，其中每个会话的 `selections[sessionId]` 是模式 id 数组。
-- `PUT /qingshen/mode`：请求体为 `{ sessionId, modes: ["zhangfei", "验收检查"] }`；`modes: []` 表示不追加。旧的 `{ sessionId, mode: "zhangfei" }` 写法仍兼容。
+- `PUT /qingshen/mode`：请求体为 `{ sessionId, modes: ["efficient", "mcp"] }`；`modes: []` 表示不追加。旧的 `{ sessionId, mode: "efficient" }` 写法仍兼容。
 - `GET/PUT /qingshen/config`：读写模式配置。
 
 ## 会话选择持久化
@@ -106,15 +108,15 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 {
   "version": 1,
   "selections": {
-    "session-a": ["zhangfei", "验收检查"],
+    "session-a": ["efficient", "mcp"],
     "session-b": [],
-    "session-c": ["zhugeliang"]
+    "session-c": ["subagent"]
   }
 }
 ```
 
 - **同一会话**：发消息、刷新页面、插件热更新、DSH 重启后，仍使用上一次成功保存的选择。
-- **不同会话**：按 `sessionId` 分别记录，互不覆盖；从未选择过的新会话使用 `modes.json` 的 `default`。
+- **不同会话**：按 `sessionId` 分别记录，互不覆盖；从未选择过的新会话使用 `modes.json` 的 `default`（为空则不选中任何模式）。
 - **显式空选择**：保存为 `[]`，重启后仍是不追加，而不会退回默认模式。
 - **模式配置变化**：删除模式时，各会话里对应的旧 id 会自动剔除；新增模式不会自动选中。
 - **写入失败**：`PUT /qingshen/mode` 返回错误，宿主保留上一次成功保存的选择，界面回滚并提示。
@@ -125,18 +127,11 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 
 ```json
 {
-  "default": "zhangfei",
+  "default": "",
   "modes": [
-    {
-      "id": "zhangfei",
-      "label": "张飞",
-      "prompt": "[执行纪律]\n你的首要目标是交付可用的结果，而非穷尽分析。\n- 思考仅用于消除歧义和规划步骤……"
-    },
-    {
-      "id": "zhugeliang",
-      "label": "诸葛亮",
-      "prompt": ""
-    }
+    { "id": "efficient", "label": "高效", "prompt": "[高效模式]\n你的首要目标是交付可用的结果，而非穷尽分析。\n……" },
+    { "id": "subagent", "label": "子Agent", "prompt": "[子Agent模式]\n主会话负责规划任务与监督，具体实施交给子Agent完成。\n……" },
+    { "id": "mcp", "label": "MCP", "prompt": "[MCP模式]\n优先使用 MCP 获取事实、检查用法与缺失信息。\n……" }
   ]
 }
 ```
@@ -144,9 +139,11 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 - `id`：唯一标识，按钮和会话选择都用它。
 - `label`：按钮上显示的名字。
 - `prompt`：发送时追加的文本；**空字符串 = 不追加**。
-- `default`：缺省模式（必须是某个 `id`）。
+- `default`：缺省模式（必须是某个 `id`）；**留空字符串表示默认不选中任何模式**。
 
 改完保存即生效（宿主监听文件变化）；浏览器**刷新一次**按钮就按新列表出现。
+
+> v2.5.0 起内置模式 id 为 `efficient` / `subagent` / `mcp`；旧内置 `zhangfei` / `zhugeliang` / `验收检查` 已移除，各会话里这些旧 id 的已保存选择会在加载时自动清理。
 
 ### 加一个新模式
 
@@ -166,7 +163,7 @@ GitHub Actions 会校验标签与版本一致，执行 `npm pack`，并把两个
 
 ### 改默认提示词
 
-直接编辑 `zhangfei`（或任意模式）的 `prompt` 字段即可，支持 `\n` 换行。内置默认值只在 `modes.json` 缺失或损坏时才用。
+直接编辑 `efficient`（或任意模式）的 `prompt` 字段即可，支持 `\n` 换行。内置默认值只在 `modes.json` 缺失或损坏时才用。
 
 ## 在界面里管理（+ 按钮）
 
@@ -202,7 +199,7 @@ dsh-qingshen/
 
 - GitHub：https://github.com/DouLion/DshQingShenPrompt
 - 插件包名：`dsh-qingshen`
-- 版本：`2.4.0`
+- 版本：`2.5.0`
 
 ## 许可
 

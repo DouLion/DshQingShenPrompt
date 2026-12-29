@@ -19,8 +19,9 @@ window.__ModuleLoader__.load({
 
     // 兜底列表：服务端 GET 拿不到时用；正常情况下按钮由服务端返回的 modes 渲染
     const FALLBACK_MODES = [
-      { id: 'zhangfei', label: '张飞' },
-      { id: 'zhugeliang', label: '诸葛亮' },
+      { id: 'efficient', label: '高效' },
+      { id: 'subagent', label: '子Agent' },
+      { id: 'mcp', label: 'MCP' },
     ]
     const MODE_ENDPOINT = '/qingshen/mode'
     const CONFIG_ENDPOINT = '/qingshen/config'
@@ -213,9 +214,10 @@ window.__ModuleLoader__.load({
       if (!res.ok) throw new Error('read ' + res.status)
       const data = await res.json()
       const modes = normalizeModes(data.modes)
+      // default 为空 = 默认不选中任何模式
       const dflt = typeof data.default === 'string' && modes.some((m) => m.id === data.default)
         ? data.default
-        : (modes[0] && modes[0].id) || ''
+        : ''
       return { default: dflt, modes }
     }
 
@@ -279,13 +281,13 @@ window.__ModuleLoader__.load({
 
             const dflt = data.defaultMode && fallback.some((m) => m.id === data.defaultMode)
               ? data.defaultMode
-              : fallback[0].id
+              : ''
             const hasCurrent = !!data.selections && Object.hasOwn(data.selections, sessionId)
-            const nextIds = normalizeSelection(hasCurrent ? data.selections[sessionId] : [dflt], fallback)
+            const nextIds = normalizeSelection(hasCurrent ? data.selections[sessionId] : (dflt ? [dflt] : []), fallback)
             selectedIdsRef.current = nextIds
             setSelectedIds(nextIds)
             setLoadedSessionId(sessionId)
-            setDiag(nextIds.length ? '已保存' : '未选择（不追加）')
+            setDiag(nextIds.length ? '' : '未选择（不追加）')
           } catch (e) {
             if (!cancelled && seq === requestSeq.current) setDiag('读取失败')
           }
@@ -323,7 +325,7 @@ window.__ModuleLoader__.load({
           const confirmed = normalizeSelection((data && data.applied && data.applied.modes) || nextIds, modes)
           selectedIdsRef.current = confirmed
           setSelectedIds(confirmed)
-          setDiag(confirmed.length ? '已保存' : '未选择（不追加）')
+          setDiag(confirmed.length ? '' : '未选择（不追加）')
         } catch (e) {
           if (seq !== requestSeq.current) return
           selectedIdsRef.current = previousIds
@@ -368,7 +370,7 @@ window.__ModuleLoader__.load({
         const nextIds = normalizeSelection(selectedIdsRef.current, list)
         selectedIdsRef.current = nextIds
         setSelectedIds(nextIds)
-        setDiag(nextIds.length ? '已保存' : '未选择（不追加）')
+        setDiag(nextIds.length ? '' : '未选择（不追加）')
       }
 
       const save = async () => {
@@ -399,7 +401,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         try {
           const nextModes = cfg.modes.filter((m) => m.id !== selId)
-          const dflt = cfg.default === selId ? nextModes[0].id : cfg.default
+          const dflt = cfg.default === selId ? '' : cfg.default
           const data = await putConfig({ default: dflt, modes: nextModes })
           applyServerConfig(data)
           setPanelOpen(false)
@@ -461,7 +463,6 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: WRAP_COL },
         h('div', { style: barStyle(C), title: '可多选：发送时按顺序追加所选模式的指令', 'aria-busy': savingSelection },
-          h('span', { style: { marginRight: 2, color: C.caption } }, '请神 · 可多选'),
           ...modes.map((m) => {
             const selected = selectedIds.includes(m.id)
             return h('button', {
